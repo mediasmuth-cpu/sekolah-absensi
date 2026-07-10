@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Absensi Digital Sekolah</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        #camera-section { display: none; }
+        #video, #canvas { width: 100%; max-width: 400px; border-radius: 8px; }
+    </style>
+</head>
+<body class="bg-light">
+
+<div class="container mt-5 max-w-sm">
+    <div class="card shadow-sm mx-auto" style="max-width: 500px;">
+        <div class="card-body text-center">
+            <h4 class="card-title mb-4">Absen Harian</h4>
+
+            <!-- Step 1: Input PIN -->
+            <div id="pin-section">
+                <input type="password" id="pinInput" class="form-control mb-3 text-center" placeholder="Masukkan PIN Harian">
+                <button class="btn btn-primary w-100" onclick="verifyPin()">Lanjut</button>
+                <p id="pinError" class="text-danger mt-2" style="display:none;">PIN Salah!</p>
+            </div>
+
+            <!-- Step 2: Kamera & Form -->
+            <div id="camera-section">
+                <input type="text" id="namaSiswa" class="form-control mb-3" placeholder="Nama Lengkap">
+                
+                <div class="camera-wrapper mb-3">
+                    <!-- Kamera akan dirender ke sini. Tidak ada tombol upload file. -->
+                    <video id="video" autoplay playsinline></video>
+                    <canvas id="canvas" style="display:none;"></canvas>
+                </div>
+
+                <button id="btnAbsen" class="btn btn-success w-100" onclick="takeSnapshot()">Rekam Absen</button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    // Konfigurasi Sistem
+    const DAILY_PIN = "12345"; // Admin dapat mengubah ini
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbxOelea3xAqlhUvYtSHiGIUO2FHKqLdfVqswQ1PLEFJowwsXmvB3M3Nr0B_rTD0vGOwrg/exec";
+
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+
+    function verifyPin() {
+        const input = document.getElementById('pinInput').value;
+        if (input === DAILY_PIN) {
+            document.getElementById('pin-section').style.display = 'none';
+            document.getElementById('camera-section').style.display = 'block';
+            startCamera();
+        } else {
+            document.getElementById('pinError').style.display = 'block';
+        }
+    }
+
+    async function startCamera() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: "user" }, // Memaksa penggunaan kamera depan
+                audio: false 
+            });
+            video.srcObject = stream;
+        } catch (err) {
+            alert("Akses kamera ditolak atau tidak ditemukan.");
+            console.error(err);
+        }
+    }
+
+    function takeSnapshot() {
+        const nama = document.getElementById('namaSiswa').value;
+        if (!nama) return alert("Silakan isi nama terlebih dahulu!");
+
+        const btn = document.getElementById('btnAbsen');
+        btn.disabled = true;
+        btn.innerHTML = "Memproses...";
+
+        // Set ukuran canvas dan gambar ke resolusi sedang untuk mengurangi ukuran (kompresi ukuran)
+        canvas.width = 480; 
+        canvas.height = 640;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        // Kompresi format JPEG dengan quality 0.5 (Maksimal berukuran 100-200kb)
+        const base64Image = canvas.toDataURL('image/jpeg', 0.5); 
+        
+        // Dapatkan waktu lokal saat ini
+        const currentTime = new Date().toLocaleString("id-ID");
+
+        const payload = {
+            nama: nama,
+            waktu: currentTime,
+            foto: base64Image
+        };
+
+        // Kirim data ke Google Apps Script (GAS)
+        fetch(GAS_URL, {
+            method: 'POST',
+            // Gunakan text/plain untuk bypass CORS Preflight (OPTIONS request) di Browser
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }, 
+            body: JSON.stringify(payload)
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === "success") {
+                alert("Absen berhasil!");
+                window.location.reload();
+            } else {
+                alert("Gagal: " + data.message);
+                btn.disabled = false;
+                btn.innerHTML = "Rekam Absen";
+            }
+        })
+        .catch(err => {
+            console.error("Fetch Error:", err);
+            alert("Terjadi kesalahan jaringan.");
+            btn.disabled = false;
+            btn.innerHTML = "Rekam Absen";
+        });
+    }
+</script>
+</body>
+</html>
